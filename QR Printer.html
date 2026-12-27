@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>QuickPrint QR - 50 MB Local Storage Print Queue</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- QR Code Generator -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- QR Code Camera Scanner -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
+
+    #printArea { display: none; }
+
+    @media print {
+      body * { visibility: hidden !important; }
+      #printArea, #printArea * { visibility: visible !important; }
+      #printArea {
+        display: block !important;
+        position: fixed;
+        left: 0; top: 0;
+        width: 100%; min-height: 100vh;
+        background: #ffffff !important;
+        padding: 16px;
+        z-index: 99999;
+      }
+      .bw-filter {
+        filter: grayscale(100%) contrast(1.08) !important;
+        -webkit-filter: grayscale(100%) contrast(1.08) !important;
+      }
+      .no-print { display: none !important; }
+      @page { margin: 10mm; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Top Navigation -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+          <i class="fa-solid fa-print text-base"></i>
+        </div>
+        <div>
+          <h1 id="headerShopName" class="font-bold text-base leading-tight text-slate-900">QuickPrint QR</h1>
+          <p class="text-[11px] text-slate-500 leading-tight flex items-center gap-1.5">
+            <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="storageQuotaLabel">IndexedDB Ready (Up to 50 MB / file)</span>
+          </p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl overflow-x-auto max-w-full">
+        <button type="button" onclick="switchTab('customer')" id="tab-customer" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-white text-indigo-700 shadow-sm whitespace-nowrap">
+          <i class="fa-solid fa-cloud-arrow-up"></i> Upload
+        </button>
+        <button type="button" onclick="switchTab('admin')" id="tab-admin" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-600 hover:text-slate-900 whitespace-nowrap">
+          <i class="fa-solid fa-list-check"></i> Queue
+          <span id="pendingBadge" class="hidden bg-rose-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+        <button type="button" onclick="switchTab('qr')" id="tab-qr" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-600 hover:text-slate-900 whitespace-nowrap">
+          <i class="fa-solid fa-qrcode"></i> QR Standee
+        </button>
+        <button type="button" onclick="openScannerModal()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition flex items-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-camera"></i> Scan QR
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6 no-print">
+
+    <!-- ================= CUSTOMER UPLOAD VIEW ================= -->
+    <section id="view-customer" class="max-w-xl mx-auto">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-indigo-600 to-violet-600 px-6 py-5 text-white">
+          <h2 class="text-lg font-bold">Send Files for Printing</h2>
+          <p class="text-indigo-100 text-xs mt-1">Select one or multiple files (up to 50 MB each) — saved free in browser IndexedDB.</p>
+        </div>
+
+        <form id="printOrderForm" class="p-5 sm:p-6 space-y-5">
+          <!-- Multi-File Dropzone -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <label class="block text-xs font-semibold text-slate-600">1. Select File(s) — Any Format (Max 50 MB/file)</label>
+              <span id="fileCountPill" class="hidden text-[11px] font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full">0 files</span>
+            </div>
+            <label for="fileInput" class="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-6 cursor-pointer hover:border-indigo-500 hover:bg-indigo-50/40 transition text-center">
+              <i class="fa-solid fa-cloud-arrow-up text-3xl text-indigo-500 mb-2"></i>
+              <span class="text-sm font-semibold text-slate-700">Tap to choose one or multiple files</span>
+              <span class="text-xs text-slate-400 mt-1">PDF, JPG, PNG, Word, Excel, PPT, ZIP, TXT &amp; more (up to 50 MB each)</span>
+              <input id="fileInput" type="file" multiple class="hidden" />
+            </label>
+
+            <div id="selectedFilesList" class="hidden mt-3 space-y-2 max-h-56 overflow-y-auto pr-1"></div>
+          </div>
+
+          <!-- Customer Name / Phone -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">2. Your Name / Phone (optional)</label>
+            <input type="text" id="customerName" placeholder="e.g., Rahul / 98765..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <!-- Color & Side Options -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Color Mode</label>
+              <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button type="button" onclick="setColorMode('bw')" id="btn-bw" class="py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm">B&amp;W</button>
+                <button type="button" onclick="setColorMode('color')" id="btn-color" class="py-2 text-xs font-semibold rounded-lg text-slate-600">Color</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Print Sides</label>
+              <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button type="button" onclick="setSides('single')" id="btn-single" class="py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm">Single</button>
+                <button type="button" onclick="setSides('double')" id="btn-double" class="py-2 text-xs font-semibold rounded-lg text-slate-600">Double</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Size, Pages, Copies -->
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Paper Size</label>
+              <select id="paperSize" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="A4">A4</option>
+                <option value="Letter">Letter</option>
+                <option value="A5">A5</option>
+                <option value="Legal">Legal</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Total Pages</label>
+              <input type="number" id="pageCount" min="1" value="1" oninput="updatePrice()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Copies</label>
+              <input type="number" id="copyCount" min="1" value="1" oninput="updatePrice()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+          </div>
+
+          <!-- Live Price Box -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+            <div>
+              <p class="text-xs font-medium text-slate-500">Estimated Total</p>
+              <p id="priceBreakdown" class="text-[11px] text-slate-400">1 pg × 1 copy × ₹2 (B&amp;W)</p>
+            </div>
+            <div id="totalPriceDisplay" class="text-2xl font-extrabold text-indigo-600">₹2</div>
+          </div>
+
+          <!-- Payment Option -->
+          <div class="space-y-3">
+            <label class="block text-xs font-semibold text-slate-600">3. Payment Option</label>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="setPaymentMethod('upi')" id="pay-btn-upi" class="py-2.5 px-3 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-qrcode"></i> Pay via UPI / QR
+              </button>
+              <button type="button" onclick="setPaymentMethod('cash')" id="pay-btn-cash" class="py-2.5 px-3 rounded-xl border border-slate-300 bg-white text-slate-600 text-xs font-semibold flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-money-bill-wave"></i> Cash at Counter
+              </button>
+            </div>
+
+            <!-- UPI QR Panel -->
+            <div id="upiPaymentPanel" class="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-4 text-center space-y-3">
+              <p class="text-xs font-bold text-indigo-900">Scan or Tap to Pay <span id="upiPayAmount" class="text-indigo-600">₹2</span></p>
+              <div class="inline-flex items-center justify-center p-3 bg-white rounded-xl border border-indigo-100 shadow-sm min-h-[160px] min-w-[160px]">
+                <img id="customQrPreview" class="hidden max-w-[180px] max-h-[180px] rounded-lg" alt="UPI Payment QR" />
+                <div id="autoUpiQrContainer"></div>
+                <p id="noUpiConfiguredMsg" class="hidden text-xs text-slate-500 px-3 max-w-[200px]">Admin hasn't added a UPI ID or Payment QR yet. You can pay at the counter.</p>
+              </div>
+              <p id="customerUpiIdLabel" class="text-xs font-semibold text-slate-700"></p>
+
+              <!-- Direct UPI App Redirect Buttons -->
+              <div id="upiAppsGroup" class="hidden space-y-2">
+                <a id="upiDeepLinkBtn" href="#" class="inline-flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">
+                  <i class="fa-solid fa-mobile-screen-button"></i> Pay Now (Choose Any UPI App)
+                </a>
+                <div class="grid grid-cols-3 gap-2">
+                  <a id="upiPhonePeBtn" href="#" class="py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold flex items-center justify-center transition">
+                    PhonePe
+                  </a>
+                  <a id="upiGPayBtn" href="#" class="py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center justify-center transition">
+                    Google Pay
+                  </a>
+                  <a id="upiPaytmBtn" href="#" class="py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center transition">
+                    Paytm
+                  </a>
+                </div>
+              </div>
+
+              <div>
+                <input type="text" id="paymentRefInput" placeholder="UTR / Transaction ID (optional after paying)" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" id="submitOrderBtn" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-paper-plane"></i> Send Files &amp; Get Token
+          </button>
+        </form>
+      </div>
+
+      <!-- Success Token Card -->
+      <div id="tokenCard" class="hidden mt-5 bg-emerald-50 border border-emerald-200 rounded-2xl p-6 text-center shadow-sm">
+        <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3 text-2xl">
+          <i class="fa-solid fa-check"></i>
+        </div>
+        <h3 class="text-base font-bold text-emerald-900">Files Saved to Local Queue!</h3>
+        <p class="text-xs text-emerald-700 mt-1">Show this Token Number at the shop counter:</p>
+        <div id="generatedToken" class="text-4xl font-extrabold tracking-wider text-emerald-700 my-3 bg-white inline-block px-6 py-2 rounded-2xl border-2 border-emerald-300 shadow-inner">#QP-101</div>
+        <p id="tokenSummary" class="text-xs text-emerald-800 mt-1"></p>
+        <button type="button" onclick="resetCustomerForm()" class="mt-5 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700">
+          Upload More Files
+        </button>
+      </div>
+    </section>
+
+    <!-- ================= ADMIN QUEUE VIEW ================= -->
+    <section id="view-admin" class="hidden space-y-5">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <p class="text-xs text-slate-500 font-medium">Pending Orders</p>
+          <p id="kpiPending" class="text-2xl font-extrabold text-amber-600 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <p class="text-xs text-slate-500 font-medium">Printed Orders</p>
+          <p id="kpiPrinted" class="text-2xl font-extrabold text-emerald-600 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <p class="text-xs text-slate-500 font-medium">Total Files</p>
+          <p id="kpiFiles" class="text-2xl font-extrabold text-slate-800 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <p class="text-xs text-slate-500 font-medium">Revenue (Est.)</p>
+          <p id="kpiRevenue" class="text-2xl font-extrabold text-indigo-600 mt-1">₹0</p>
+        </div>
+      </div>
+
+      <!-- Shop Pricing & UPI Payment Settings -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <i class="fa-solid fa-sliders text-indigo-600"></i> Pricing &amp; Payment Settings
+          </h3>
+          <button type="button" onclick="clearCompleted()" class="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 text-xs font-semibold hover:bg-rose-50">
+            <i class="fa-solid fa-trash mr-1"></i> Clear Done
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Shop Name</label>
+            <input type="text" id="settingShopName" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" value="QuickPrint QR" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">B&amp;W Rate (₹/pg)</label>
+            <input type="number" id="settingBwRate" min="1" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" value="2" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Color Rate (₹/pg)</label>
+            <input type="number" id="settingColorRate" min="1" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" value="10" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Admin UPI ID (for PhonePe / GPay / Paytm)</label>
+            <input type="text" id="settingUpiId" placeholder="e.g., shopname@ybl or 9876543210@paytm" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">UPI Merchant / Payee Name</label>
+            <input type="text" id="settingUpiName" placeholder="e.g., QuickPrint Cyber Cafe" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer border border-indigo-200">
+              <i class="fa-solid fa-upload"></i> Upload Custom Payment QR
+              <input type="file" id="adminQrUploadInput" accept="image/*" class="hidden" onchange="handleAdminQrUpload(event)" />
+            </label>
+            <span id="adminQrStatus" class="text-xs text-slate-500">No custom QR uploaded</span>
+            <button type="button" id="removeAdminQrBtn" onclick="removeAdminQr()" class="hidden text-xs text-rose-600 font-semibold hover:underline">Remove</button>
+          </div>
+
+          <button type="button" onclick="saveSettings()" class="px-5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">
+            <i class="fa-solid fa-floppy-disk mr-1"></i> Save Settings
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="setFilter('all')" id="filter-all" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900 text-white">All</button>
+        <button type="button" onclick="setFilter('pending')" id="filter-pending" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600">Pending</button>
+        <button type="button" onclick="setFilter('printed')" id="filter-printed" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600">Printed</button>
+      </div>
+
+      <div id="jobsList" class="space-y-3"></div>
+    </section>
+
+    <!-- ================= QR STANDEE VIEW ================= -->
+    <section id="view-qr" class="hidden max-w-lg mx-auto space-y-4">
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+        <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+          <i class="fa-solid fa-link text-indigo-600"></i> Shop Public URL for QR Code
+        </h2>
+        <div class="flex gap-2">
+          <input type="text" id="publicUrlInput" placeholder="https://your-site.github.io/quickprint/index.html" class="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <button type="button" onclick="updateQrStandee()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 whitespace-nowrap">
+            Update QR
+          </button>
+        </div>
+        <input type="text" id="standeeNoteInput" placeholder="Optional note" value="No Pen Drive Needed • Instant Print" oninput="renderStandeeCardText()" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300" />
+      </div>
+
+      <div id="standeeCard" class="bg-white rounded-3xl border-2 border-indigo-600 p-8 text-center shadow-sm">
+        <p class="text-xs font-bold uppercase tracking-widest text-indigo-600 mb-1">Self-Service Print Counter</p>
+        <h3 id="standeeShopTitle" class="text-2xl font-extrabold text-slate-900">QuickPrint QR</h3>
+        <p id="standeeNote" class="text-xs text-slate-500 mt-1">No Pen Drive Needed • Instant Print</p>
+
+        <div class="my-6 inline-flex items-center justify-center p-4 bg-white rounded-2xl border-2 border-slate-200 shadow-inner">
+          <div id="qrcodeContainer"></div>
+        </div>
+
+        <p class="text-sm font-bold text-slate-800">Scan with Phone Camera to Upload Files</p>
+        <p id="standeeTargetUrl" class="text-[11px] text-slate-400 mt-1 break-all"></p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" onclick="copyCustomerLink()" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition">
+          <i class="fa-solid fa-copy mr-1.5"></i> Copy Link
+        </button>
+        <button type="button" onclick="printQrStandee()" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition">
+          <i class="fa-solid fa-print mr-1.5"></i> Print QR Standee
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ================= QR SCANNER MODAL ================= -->
+  <div id="scannerModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-sm w-full overflow-hidden shadow-xl">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="font-bold text-sm text-slate-800 flex items-center gap-2">
+          <i class="fa-solid fa-camera text-emerald-600"></i> Scan QR Code
+        </h3>
+        <button type="button" onclick="closeScannerModal()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div id="qrReader" class="w-full rounded-xl overflow-hidden bg-slate-900 min-h-[220px]"></div>
+        <p id="scannerStatus" class="text-xs text-center text-slate-500">Point your camera at a QuickPrint QR code</p>
+        <div class="border-t border-slate-100 pt-3 text-center">
+          <label class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">
+            <i class="fa-solid fa-image"></i> Or Scan from Gallery Image
+            <input type="file" id="qrImageInput" accept="image/*" class="hidden" onchange="scanQrFromFile(event)" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PREVIEW MODAL ================= -->
+  <div id="previewModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 id="previewTitle" class="font-bold text-sm text-slate-900">Job Preview</h3>
+          <p id="previewSubtitle" class="text-[11px] text-slate-500"></p>
+        </div>
+        <button type="button" onclick="closePreviewModal()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="previewBody" class="p-5 overflow-auto flex-1 bg-slate-50 flex items-center justify-center min-h-[260px]"></div>
+      <div id="previewActions" class="px-5 py-3.5 border-t border-slate-200 bg-white flex flex-wrap justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- ================= DEDICATED PRINT AREA ================= -->
+  <div id="printArea"></div>
+
+  <script>
+    // ================= INDEXEDDB STORAGE (50 MB PER-FILE LIMIT) =================
+    const MAX_FILE_SIZE_MB = 50;
+    const MAX_FILE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+    const DB_NAME = 'QuickPrintFreeDB';
+    const STORE_JOBS = 'printJobs';
+    const SETTINGS_KEY = 'quickprint_free_settings_v1';
+    const syncChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('quickprint_free_sync') : null;
+
+    let currentColorMode = 'bw';
+    let currentSides = 'single';
+    let currentPaymentMethod = 'upi';
+    let currentFilter = 'all';
+    let selectedFiles = [];
+    let html5QrScanner = null;
+    let liveJobs = [];
+    let previewObjectUrl = null;
+
+    let settings = loadSettings();
+
+    function loadSettings() {
+      try {
+        return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {
+          shopName: 'QuickPrint QR',
+          bwRate: 2,
+          colorRate: 10,
+          publicUrl: '',
+          upiId: '',
+          upiName: 'QuickPrint QR',
+          paymentQrDataUrl: ''
+        };
+      } catch (e) {
+        return { shopName: 'QuickPrint QR', bwRate: 2, colorRate: 10, publicUrl: '', upiId: '', upiName: 'QuickPrint QR', paymentQrDataUrl: '' };
+      }
+    }
+
+    function persistSettings() {
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+      if (syncChannel) syncChannel.postMessage({ type: 'settings_updated' });
+    }
+
+    function updateStorageEstimate() {
+      const label = document.getElementById('storageQuotaLabel');
+      if (navigator.storage && navigator.storage.estimate) {
+        navigator.storage.estimate().then(({ usage, quota }) => {
+          const usedMB = (usage / (1024 * 1024)).toFixed(1);
+          const totalMB = (quota / (1024 * 1024)).toFixed(0);
+          label.textContent = `IndexedDB: ${usedMB} MB used (~${totalMB} MB free, 50 MB/file)`;
+        }).catch(() => {});
+      }
+    }
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(STORE_JOBS)) {
+            db.createObjectStore(STORE_JOBS, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbPutJob(job) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_JOBS, 'readwrite');
+        tx.objectStore(STORE_JOBS).put(job);
+        tx.oncomplete = () => {
+          if (syncChannel) syncChannel.postMessage({ type: 'jobs_updated' });
+          updateStorageEstimate();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function dbGetAllJobs() {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_JOBS, 'readonly');
+        const req = tx.objectStore(STORE_JOBS).getAll();
+        req.onsuccess = () => resolve(req.result.sort((a, b) => b.createdAtMs - a.createdAtMs));
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbDeleteJob(id) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_JOBS, 'readwrite');
+        tx.objectStore(STORE_JOBS).delete(id);
+        tx.oncomplete = () => {
+          if (syncChannel) syncChannel.postMessage({ type: 'jobs_updated' });
+          updateStorageEstimate();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function refreshJobs() {
+      try {
+        liveJobs = await dbGetAllJobs();
+        renderAdminQueue();
+        updatePendingBadge();
+        updateStorageEstimate();
+      } catch (err) {
+        console.error('IndexedDB error:', err);
+      }
+    }
+
+    if (syncChannel) {
+      syncChannel.onmessage = (e) => {
+        if (e.data?.type === 'jobs_updated') refreshJobs();
+        if (e.data?.type === 'settings_updated') {
+          settings = loadSettings();
+          applySettingsToUI();
+        }
+      };
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes) return '0 B';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / 1048576).toFixed(2) + ' MB';
+    }
+
+    function applySettingsToUI() {
+      document.getElementById('settingShopName').value = settings.shopName || 'QuickPrint QR';
+      document.getElementById('settingBwRate').value = settings.bwRate || 2;
+      document.getElementById('settingColorRate').value = settings.colorRate || 10;
+      document.getElementById('settingUpiId').value = settings.upiId || '';
+      document.getElementById('settingUpiName').value = settings.upiName || settings.shopName;
+      document.getElementById('headerShopName').textContent = settings.shopName || 'QuickPrint QR';
+      document.getElementById('standeeShopTitle').textContent = settings.shopName || 'QuickPrint QR';
+      updateAdminQrStatusUI();
+      updatePrice();
+    }
+
+    function switchTab(tab) {
+      ['customer', 'admin', 'qr'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tab-${t}`);
+        btn.className = t === tab
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-white text-indigo-700 shadow-sm whitespace-nowrap'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-600 hover:text-slate-900 whitespace-nowrap';
+      });
+      if (tab === 'admin') refreshJobs();
+      if (tab === 'qr') updateQrStandee();
+      if (tab === 'customer') renderCustomerPaymentQr(updatePrice());
+    }
+
+    function setColorMode(mode) {
+      currentColorMode = mode;
+      document.getElementById('btn-bw').className = mode === 'bw'
+        ? 'py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm'
+        : 'py-2 text-xs font-semibold rounded-lg text-slate-600';
+      document.getElementById('btn-color').className = mode === 'color'
+        ? 'py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white shadow-sm'
+        : 'py-2 text-xs font-semibold rounded-lg text-slate-600';
+      updatePrice();
+    }
+
+    function setSides(side) {
+      currentSides = side;
+      document.getElementById('btn-single').className = side === 'single'
+        ? 'py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm'
+        : 'py-2 text-xs font-semibold rounded-lg text-slate-600';
+      document.getElementById('btn-double').className = side === 'double'
+        ? 'py-2 text-xs font-semibold rounded-lg bg-white text-slate-900 shadow-sm'
+        : 'py-2 text-xs font-semibold rounded-lg text-slate-600';
+      updatePrice();
+    }
+
+    function setPaymentMethod(method) {
+      currentPaymentMethod = method;
+      const upiBtn = document.getElementById('pay-btn-upi');
+      const cashBtn = document.getElementById('pay-btn-cash');
+      const panel = document.getElementById('upiPaymentPanel');
+
+      if (method === 'upi') {
+        upiBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5';
+        cashBtn.className = 'py-2.5 px-3 rounded-xl border border-slate-300 bg-white text-slate-600 text-xs font-semibold flex items-center justify-center gap-1.5';
+        panel.classList.remove('hidden');
+        renderCustomerPaymentQr(updatePrice());
+      } else {
+        cashBtn.className = 'py-2.5 px-3 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5';
+        upiBtn.className = 'py-2.5 px-3 rounded-xl border border-slate-300 bg-white text-slate-600 text-xs font-semibold flex items-center justify-center gap-1.5';
+        panel.classList.add('hidden');
+      }
+    }
+
+    function updatePrice() {
+      const pages = Math.max(1, parseInt(document.getElementById('pageCount').value) || 1);
+      const copies = Math.max(1, parseInt(document.getElementById('copyCount').value) || 1);
+      const rate = currentColorMode === 'bw' ? settings.bwRate : settings.colorRate;
+      const total = pages * copies * rate;
+      document.getElementById('totalPriceDisplay').textContent = `₹${total}`;
+      document.getElementById('upiPayAmount').textContent = `₹${total}`;
+      document.getElementById('priceBreakdown').textContent =
+        `${pages} pg × ${copies} copy × ₹${rate} (${currentColorMode === 'bw' ? 'B&W' : 'Color'})`;
+      if (currentPaymentMethod === 'upi') renderCustomerPaymentQr(total);
+      return total;
+    }
+
+    function renderCustomerPaymentQr(amount) {
+      const customImg = document.getElementById('customQrPreview');
+      const autoContainer = document.getElementById('autoUpiQrContainer');
+      const noUpiMsg = document.getElementById('noUpiConfiguredMsg');
+      const upiLabel = document.getElementById('customerUpiIdLabel');
+      const appsGroup = document.getElementById('upiAppsGroup');
+
+      autoContainer.innerHTML = '';
+      customImg.classList.add('hidden');
+      noUpiMsg.classList.add('hidden');
+      appsGroup.classList.add('hidden');
+
+      const upiId = (settings.upiId || '').trim();
+      const upiName = encodeURIComponent(settings.upiName || settings.shopName || 'QuickPrint QR');
+      const query = upiId ? `pa=${encodeURIComponent(upiId)}&pn=${upiName}&am=${Number(amount).toFixed(2)}&cu=INR&tn=PrintJob` : '';
+
+      if (settings.paymentQrDataUrl) {
+        customImg.src = settings.paymentQrDataUrl;
+        customImg.classList.remove('hidden');
+      } else if (upiId && typeof QRCode !== 'undefined') {
+        new QRCode(autoContainer, {
+          text: `upi://pay?${query}`,
+          width: 170,
+          height: 170,
+          colorDark: '#0f172a',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      } else {
+        noUpiMsg.classList.remove('hidden');
+      }
+
+      if (upiId) {
+        document.getElementById('upiDeepLinkBtn').href = `upi://pay?${query}`;
+        document.getElementById('upiPhonePeBtn').href = `phonepe://pay?${query}`;
+        document.getElementById('upiGPayBtn').href = `tez://upi/pay?${query}`;
+        document.getElementById('upiPaytmBtn').href = `paytmmp://pay?${query}`;
+        upiLabel.textContent = `UPI ID: ${upiId}`;
+        appsGroup.classList.remove('hidden');
+      } else {
+        upiLabel.textContent = settings.paymentQrDataUrl ? 'Scan the shop QR above to pay' : '';
+      }
+    }
+
+    // ---- Multiple File Selection (50 MB Per File Check) ----
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      const validFiles = files.filter(f => {
+        if (f.size > MAX_FILE_BYTES) {
+          alert(`"${f.name}" (${formatBytes(f.size)}) exceeds the ${MAX_FILE_SIZE_MB} MB limit and was skipped.`);
+          return false;
+        }
+        return true;
+      });
+
+      selectedFiles = [...selectedFiles, ...validFiles];
+      const pageInput = document.getElementById('pageCount');
+      if (selectedFiles.length > (parseInt(pageInput.value) || 1)) {
+        pageInput.value = selectedFiles.length;
+        updatePrice();
+      }
+      renderSelectedFiles();
+      e.target.value = '';
+    });
+
+    function removeSelectedFile(idx) {
+      selectedFiles.splice(idx, 1);
+      renderSelectedFiles();
+    }
+
+    function renderSelectedFiles() {
+      const list = document.getElementById('selectedFilesList');
+      const pill = document.getElementById('fileCountPill');
+
+      if (selectedFiles.length === 0) {
+        list.classList.add('hidden');
+        pill.classList.add('hidden');
+        list.innerHTML = '';
+        return;
+      }
+
+      pill.textContent = `${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''}`;
+      pill.classList.remove('hidden');
+      list.classList.remove('hidden');
+
+      list.innerHTML = selectedFiles.map((f, i) => `
+        <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <div class="min-w-0 flex items-center gap-2.5">
+            <i class="fa-solid fa-file text-indigo-500 text-sm shrink-0"></i>
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-slate-800 truncate">${f.name}</p>
+              <p class="text-[10px] text-slate-400">${formatBytes(f.size)}</p>
+            </div>
+          </div>
+          <button type="button" onclick="removeSelectedFile(${i})" class="w-6 h-6 rounded-full hover:bg-rose-100 text-slate-400 hover:text-rose-600 flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-xmark text-xs"></i>
+          </button>
+        </div>
+      `).join('');
+    }
+
+    // ---- Save Multiple Files to Device IndexedDB ----
+    document.getElementById('printOrderForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (selectedFiles.length === 0) {
+        alert('Please select at least one file.');
+        return;
+      }
+
+      const token = `#QP-${Math.floor(100 + Math.random() * 900)}`;
+      const pages = Math.max(1, parseInt(document.getElementById('pageCount').value) || 1);
+      const copies = Math.max(1, parseInt(document.getElementById('copyCount').value) || 1);
+      const total = updatePrice();
+
+      const storedFiles = selectedFiles.map(f => ({
+        fileName: f.name,
+        fileType: f.type || 'application/octet-stream',
+        fileSize: f.size || 0,
+        fileBlob: f
+      }));
+
+      const newJob = {
+        id: 'job_' + Date.now(),
+        token,
+        customerName: document.getElementById('customerName').value.trim() || 'Walk-in Customer',
+        files: storedFiles,
+        colorMode: currentColorMode,
+        sides: currentSides,
+        paperSize: document.getElementById('paperSize').value,
+        pages,
+        copies,
+        total,
+        paymentMethod: currentPaymentMethod,
+        paymentRef: document.getElementById('paymentRefInput').value.trim(),
+        status: 'pending',
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        createdAtMs: Date.now()
+      };
+
+      try {
+        await dbPutJob(newJob);
+        await refreshJobs();
+
+        document.getElementById('generatedToken').textContent = token;
+        const payText = newJob.paymentMethod === 'upi' ? 'UPI / QR' : 'Cash at Counter';
+        document.getElementById('tokenSummary').textContent =
+          `${storedFiles.length} file${storedFiles.length > 1 ? 's' : ''} • ${newJob.paperSize} • ${newJob.colorMode.toUpperCase()} • ${newJob.copies} copy • ₹${newJob.total} (${payText})`;
+        document.getElementById('tokenCard').classList.remove('hidden');
+        document.getElementById('printOrderForm').classList.add('hidden');
+      } catch (err) {
+        alert('Could not save files locally: ' + (err.message || err));
+      }
+    });
+
+    function resetCustomerForm() {
+      document.getElementById('printOrderForm').reset();
+      selectedFiles = [];
+      renderSelectedFiles();
+      document.getElementById('tokenCard').classList.add('hidden');
+      document.getElementById('printOrderForm').classList.remove('hidden');
+      updatePrice();
+    }
+
+    // ---- Admin Settings ----
+    function handleAdminQrUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        settings.paymentQrDataUrl = reader.result;
+        persistSettings();
+        updateAdminQrStatusUI();
+        renderCustomerPaymentQr(updatePrice());
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function removeAdminQr() {
+      settings.paymentQrDataUrl = '';
+      persistSettings();
+      document.getElementById('adminQrUploadInput').value = '';
+      updateAdminQrStatusUI();
+      renderCustomerPaymentQr(updatePrice());
+    }
+
+    function updateAdminQrStatusUI() {
+      const status = document.getElementById('adminQrStatus');
+      const removeBtn = document.getElementById('removeAdminQrBtn');
+      if (settings.paymentQrDataUrl) {
+        status.textContent = 'Custom Payment QR saved ✓';
+        status.className = 'text-xs font-semibold text-emerald-600';
+        removeBtn.classList.remove('hidden');
+      } else {
+        status.textContent = 'No custom QR uploaded';
+        status.className = 'text-xs text-slate-500';
+        removeBtn.classList.add('hidden');
+      }
+    }
+
+    function saveSettings() {
+      settings.shopName = document.getElementById('settingShopName').value.trim() || 'QuickPrint QR';
+      settings.bwRate = Math.max(1, parseInt(document.getElementById('settingBwRate').value) || 2);
+      settings.colorRate = Math.max(1, parseInt(document.getElementById('settingColorRate').value) || 10);
+      settings.upiId = document.getElementById('settingUpiId').value.trim();
+      settings.upiName = document.getElementById('settingUpiName').value.trim() || settings.shopName;
+      persistSettings();
+      applySettingsToUI();
+      alert('Settings saved locally!');
+    }
+
+    function setFilter(f) {
+      currentFilter = f;
+      ['all', 'pending', 'printed'].forEach(key => {
+        document.getElementById(`filter-${key}`).className = key === f
+          ? 'px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900 text-white'
+          : 'px-3 py-1.5 rounded-full text-xs font-semibold bg-white border border-slate-200 text-slate-600';
+      });
+      renderAdminQueue();
+    }
+
+    function updatePendingBadge() {
+      const count = liveJobs.filter(j => j.status === 'pending').length;
+      const badge = document.getElementById('pendingBadge');
+      badge.textContent = count;
+      badge.classList.toggle('hidden', count === 0);
+    }
+
+    function renderAdminQueue() {
+      const pending = liveJobs.filter(j => j.status === 'pending').length;
+      const printed = liveJobs.filter(j => j.status === 'printed').length;
+      const totalFiles = liveJobs.reduce((acc, j) => acc + (j.files?.length || 0), 0);
+      const revenue = liveJobs.reduce((acc, j) => acc + (j.total || 0), 0);
+
+      document.getElementById('kpiPending').textContent = pending;
+      document.getElementById('kpiPrinted').textContent = printed;
+      document.getElementById('kpiFiles').textContent = totalFiles;
+      document.getElementById('kpiRevenue').textContent = `₹${revenue}`;
+
+      const filtered = liveJobs.filter(j => currentFilter === 'all' || j.status === currentFilter);
+      const container = document.getElementById('jobsList');
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="bg-white rounded-2xl p-10 text-center border border-slate-200 text-slate-400 text-sm">No print jobs in this queue yet.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(job => {
+        const files = job.files || [];
+        const filesHtml = files.map((f, idx) => `
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 mt-2">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-slate-800 truncate">${idx + 1}. ${f.fileName}</p>
+              <p class="text-[10px] text-slate-400">${formatBytes(f.fileSize)}</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="openPreview('${job.id}', ${idx})" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold">
+                <i class="fa-solid fa-print mr-1"></i> Open / Print
+              </button>
+              <button type="button" onclick="downloadFile('${job.id}', ${idx})" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold">
+                <i class="fa-solid fa-download"></i>
+              </button>
+            </div>
+          </div>
+        `).join('');
+
+        return `
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <div class="px-3 py-2 rounded-xl font-extrabold text-sm ${job.status === 'pending' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}">
+                ${job.token}
+              </div>
+              <div>
+                <h4 class="font-bold text-sm text-slate-900">${job.customerName} <span class="text-xs font-normal text-slate-400">• ${files.length} file${files.length > 1 ? 's' : ''} • ${job.createdAt}</span></h4>
+                <div class="flex flex-wrap gap-1.5 mt-1.5">
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700">${job.paperSize}</span>
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${job.colorMode === 'color' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-800'}">${job.colorMode === 'color' ? 'Color' : 'B&W'}</span>
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700">${job.sides}</span>
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700">${job.pages} pg × ${job.copies} copy</span>
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700">₹${job.total}</span>
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${job.paymentMethod === 'upi' ? 'bg-violet-100 text-violet-700' : 'bg-amber-100 text-amber-700'}">${job.paymentMethod === 'upi' ? 'UPI / QR' : 'Cash'}</span>
+                  ${job.paymentRef ? `<span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-slate-100 text-slate-600">UTR: ${job.paymentRef}</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="toggleJobStatus('${job.id}')" class="px-3 py-1.5 rounded-lg border text-xs font-semibold ${job.status === 'pending' ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50' : 'border-amber-300 text-amber-700 hover:bg-amber-50'}">
+                ${job.status === 'pending' ? 'Mark Printed' : 'Undo'}
+              </button>
+              <button type="button" onclick="deleteJob('${job.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            </div>
+          </div>
+          <div>${filesHtml}</div>
+        </div>
+      `;
+      }).join('');
+    }
+
+    async function toggleJobStatus(id) {
+      const job = liveJobs.find(j => j.id === id);
+      if (!job) return;
+      job.status = job.status === 'pending' ? 'printed' : 'pending';
+      await dbPutJob(job);
+      await refreshJobs();
+    }
+
+    async function deleteJob(id) {
+      await dbDeleteJob(id);
+      await refreshJobs();
+    }
+
+    async function clearCompleted() {
+      const doneJobs = liveJobs.filter(j => j.status === 'printed');
+      for (const job of doneJobs) {
+        await dbDeleteJob(job.id);
+      }
+      await refreshJobs();
+    }
+
+    function downloadFile(id, fileIndex) {
+      const job = liveJobs.find(j => j.id === id);
+      const f = job?.files?.[fileIndex];
+      if (!f) return;
+      const url = URL.createObjectURL(f.fileBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = f.fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function openPreview(id, fileIndex = 0) {
+      const job = liveJobs.find(j => j.id === id);
+      const f = job?.files?.[fileIndex];
+      if (!f) return;
+      if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+      previewObjectUrl = URL.createObjectURL(f.fileBlob);
+
+      document.getElementById('previewTitle').textContent = `${job.token} — ${f.fileName}`;
+      document.getElementById('previewSubtitle').textContent =
+        `${job.colorMode.toUpperCase()} • ${job.paperSize} • ${job.sides} • ${job.copies} copy • ₹${job.total}`;
+
+      const body = document.getElementById('previewBody');
+      const actions = document.getElementById('previewActions');
+      const isImage = (f.fileType || '').startsWith('image/');
+      const isPdf = f.fileType === 'application/pdf' || (f.fileName || '').toLowerCase().endsWith('.pdf');
+
+      if (isImage) {
+        body.innerHTML = `<img src="${previewObjectUrl}" class="max-h-[55vh] rounded-lg shadow ${job.colorMode === 'bw' ? 'grayscale' : ''}" />`;
+        actions.innerHTML = `
+          <a href="${previewObjectUrl}" download="${f.fileName}" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700">Download</a>
+          <button type="button" onclick="printBlobImage('${job.colorMode}')" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">
+            <i class="fa-solid fa-print mr-1"></i> Print Now
+          </button>
+        `;
+      } else if (isPdf) {
+        body.innerHTML = `
+          <div class="text-center space-y-3 p-6">
+            <i class="fa-solid fa-file-pdf text-5xl text-rose-500"></i>
+            <p class="text-sm font-semibold text-slate-700">${f.fileName}</p>
+            <p class="text-xs text-slate-500">${formatBytes(f.fileSize)} • Click <strong>Open PDF</strong> to print using your browser's native PDF printer.</p>
+          </div>`;
+        actions.innerHTML = `
+          <a href="${previewObjectUrl}" download="${f.fileName}" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700">Download</a>
+          <a href="${previewObjectUrl}" target="_blank" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">
+            <i class="fa-solid fa-arrow-up-right-from-square mr-1"></i> Open PDF to Print
+          </a>
+        `;
+      } else {
+        body.innerHTML = `<div class="text-center text-sm text-slate-500">Click below to download and print this file (${formatBytes(f.fileSize)}).</div>`;
+        actions.innerHTML = `<a href="${previewObjectUrl}" download="${f.fileName}" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Download File</a>`;
+      }
+
+      document.getElementById('previewModal').classList.remove('hidden');
+    }
+
+    function closePreviewModal() {
+      document.getElementById('previewModal').classList.add('hidden');
+    }
+
+    function printBlobImage(colorMode) {
+      if (!previewObjectUrl) return;
+      document.getElementById('printArea').innerHTML =
+        `<div style="text-align:center;"><img src="${previewObjectUrl}" style="max-width:100%; max-height:95vh;" class="${colorMode === 'bw' ? 'bw-filter' : ''}" /></div>`;
+      setTimeout(() => window.print(), 200);
+    }
+
+    function getTargetCustomerUrl() {
+      let base = document.getElementById('publicUrlInput').value.trim();
+      if (!base) base = location.href.split('?')[0];
+      return base.includes('?') ? `${base}&mode=customer` : `${base}?mode=customer`;
+    }
+
+    function updateQrStandee() {
+      const inputVal = document.getElementById('publicUrlInput').value.trim();
+      if (inputVal) {
+        settings.publicUrl = inputVal;
+        persistSettings();
+      }
+      const targetUrl = getTargetCustomerUrl();
+      document.getElementById('standeeTargetUrl').textContent = targetUrl;
+      const container = document.getElementById('qrcodeContainer');
+      container.innerHTML = '';
+      if (typeof QRCode !== 'undefined') {
+        new QRCode(container, {
+          text: targetUrl,
+          width: 210,
+          height: 210,
+          colorDark: '#0f172a',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.H
+        });
+      }
+    }
+
+    function renderStandeeCardText() {
+      document.getElementById('standeeNote').textContent = document.getElementById('standeeNoteInput').value;
+    }
+
+    function copyCustomerLink() {
+      navigator.clipboard.writeText(getTargetCustomerUrl()).then(() => alert('Customer upload link copied!'));
+    }
+
+    function printQrStandee() {
+      const standeeHtml = document.getElementById('standeeCard').outerHTML;
+      document.getElementById('printArea').innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:center; min-height:90vh;">
+          ${standeeHtml}
+        </div>`;
+      setTimeout(() => window.print(), 150);
+    }
+
+    function openScannerModal() {
+      const modal = document.getElementById('scannerModal');
+      const status = document.getElementById('scannerStatus');
+      modal.classList.remove('hidden');
+      status.textContent = 'Starting camera...';
+
+      if (html5QrScanner) {
+        try { html5QrScanner.stop().catch(() => {}); html5QrScanner.clear(); } catch (e) {}
+        html5QrScanner = null;
+      }
+
+      if (typeof Html5Qrcode === 'undefined') {
+        status.textContent = 'Scanner library failed to load.';
+        return;
+      }
+
+      try {
+        html5QrScanner = new Html5Qrcode('qrReader');
+        html5QrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => handleScannedQr(decodedText),
+          () => {}
+        ).then(() => {
+          status.textContent = 'Point camera at QR code';
+        }).catch(() => {
+          status.textContent = 'Camera unavailable — use "Scan from Gallery Image" below.';
+        });
+      } catch (err) {
+        status.textContent = 'Camera error — use "Scan from Gallery Image" below.';
+      }
+    }
+
+    function closeScannerModal() {
+      document.getElementById('scannerModal').classList.add('hidden');
+      document.getElementById('qrImageInput').value = '';
+      const scanner = html5QrScanner;
+      html5QrScanner = null;
+      if (scanner) {
+        try {
+          if (typeof scanner.isScanning === 'boolean' && scanner.isScanning) {
+            scanner.stop().then(() => { try { scanner.clear(); } catch (e) {} }).catch(() => {});
+          } else {
+            try { scanner.clear(); } catch (e) {}
+          }
+        } catch (e) {
+          document.getElementById('qrReader').innerHTML = '';
+        }
+      } else {
+        document.getElementById('qrReader').innerHTML = '';
+      }
+    }
+
+    function scanQrFromFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const status = document.getElementById('scannerStatus');
+      status.textContent = 'Scanning image...';
+      try {
+        const tempScanner = new Html5Qrcode('qrReader');
+        tempScanner.scanFile(file, true)
+          .then(decodedText => handleScannedQr(decodedText))
+          .catch(() => { status.textContent = 'Could not detect a valid QR code in that image.'; });
+      } catch (err) {
+        status.textContent = 'Could not read image.';
+      }
+      event.target.value = '';
+    }
+
+    function handleScannedQr(text) {
+      closeScannerModal();
+      if (text.includes('mode=customer')) switchTab('customer');
+      else if (text.startsWith('http://') || text.startsWith('https://')) window.open(text, '_blank');
+      else alert('Scanned QR: ' + text);
+    }
+
+    // ---- Init ----
+    applySettingsToUI();
+    if (!location.href.includes('file:') && !location.href.includes('googleusercontent.com')) {
+      document.getElementById('publicUrlInput').value = settings.publicUrl || location.href.split('?')[0];
+    }
+    const params = new URLSearchParams(location.search);
+    if (params.get('mode') === 'admin') switchTab('admin');
+    else if (params.get('mode') === 'qr') switchTab('qr');
+    else switchTab('customer');
+
+    refreshJobs();
+    updatePrice();
+    updateQrStandee();
+  </script>
+</body>
+</html>
