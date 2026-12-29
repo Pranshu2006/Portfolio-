@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCA Prep Hub — Secure Live Quiz & Flashcards</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Firebase App, Realtime Database & Auth Compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <style>
+    body { font-family: 'Poppins', sans-serif; background-color: #0f172a; color: #f8fafc; }
+    .perspective { perspective: 1000px; }
+    .flip-card-inner { transition: transform 0.55s; transform-style: preserve-3d; }
+    .flipped .flip-card-inner { transform: rotateY(180deg); }
+    .flip-card-front, .flip-card-back { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+    .flip-card-back { transform: rotateY(180deg); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-20 backdrop-blur">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg sm:text-xl font-bold text-emerald-400">MCA Prep Hub</h1>
+        <p class="text-xs text-slate-400">Real-Time Multi-Subject Quiz, Flashcards &amp; Tracker</p>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span id="syncStatus" class="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+          Mode: <strong class="text-amber-400">Connecting...</strong>
+        </span>
+        <span class="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+          Revision: <strong id="revCountBadge" class="text-amber-400">0</strong>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl w-full mx-auto px-4 py-6 flex-1">
+
+    <!-- Navigation Tabs -->
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-6">
+      <button onclick="switchTab('quiz')" id="tab-quiz" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-500 text-slate-950 transition">Live Quiz</button>
+      <button onclick="switchTab('flashcards')" id="tab-flashcards" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Flashcards</button>
+      <button onclick="switchTab('leaderboard')" id="tab-leaderboard" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Leaderboard</button>
+      <button onclick="switchTab('revision')" id="tab-revision" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Revision</button>
+      <button onclick="switchTab('manage')" id="tab-manage" class="tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">🔐 Admin</button>
+    </div>
+
+    <!-- Dynamic Subject Filter -->
+    <div id="filterBar" class="flex flex-wrap items-center justify-between gap-3 mb-5 bg-slate-900 border border-slate-800 rounded-xl p-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs text-slate-400">Subject:</span>
+        <div id="subjectFilterButtons" class="flex flex-wrap gap-2"></div>
+      </div>
+      <div class="text-xs text-slate-400">
+        Total Q: <strong id="totalQCount" class="text-slate-200">0</strong>
+      </div>
+    </div>
+
+    <!-- ==================== QUIZ SECTION ==================== -->
+    <section id="section-quiz" class="space-y-4">
+      <div id="quizStartBox" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center max-w-xl mx-auto">
+        <h2 class="text-xl font-bold mb-2">Live Quiz shuru karein</h2>
+        <p class="text-xs text-slate-400 mb-5">Leaderboard par track karne ke liye apna naam aur roll number daalein.</p>
+
+        <div class="grid sm:grid-cols-2 gap-3 mb-5 text-left">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Aapka naam *</label>
+            <input id="playerName" type="text" placeholder="e.g. Pranshu" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Roll No. / ID (Optional)</label>
+            <input id="playerRoll" type="text" placeholder="e.g. MCA-101" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div class="flex justify-center gap-3 flex-wrap">
+          <button onclick="startQuiz(false)" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-6 py-2.5 rounded-xl text-sm transition">
+            Start Quiz Now
+          </button>
+          <button onclick="startQuiz(true)" class="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold px-5 py-2.5 rounded-xl text-sm transition">
+            Practice Revision Bucket
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Quiz -->
+      <div id="quizActiveBox" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6">
+        <div class="flex items-center justify-between gap-3 mb-4">
+          <div class="flex items-center gap-2">
+            <span id="qSubjectBadge" class="text-xs font-semibold px-2.5 py-1 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">C</span>
+            <span class="text-xs text-slate-400">Q <span id="qIndex">1</span> / <span id="qTotal">10</span></span>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="text-xs text-emerald-400 font-semibold">Score: <span id="qScore">0</span></span>
+            <span id="timerBadge" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-800 text-amber-400 border border-slate-700">20s</span>
+          </div>
+        </div>
+        <h3 id="qText" class="text-base sm:text-lg font-semibold leading-relaxed mb-5 whitespace-pre-wrap"></h3>
+        <div id="optionsContainer" class="grid gap-3 mb-5"></div>
+        <div id="explanationBox" class="hidden p-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-xs sm:text-sm text-slate-300 mb-4"></div>
+        <div class="flex justify-end">
+          <button id="nextQBtn" onclick="nextQuestion()" class="hidden bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-5 py-2 rounded-xl text-sm transition">Next Question →</button>
+        </div>
+      </div>
+
+      <!-- Result -->
+      <div id="quizResultBox" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center">
+        <h2 class="text-2xl font-bold text-emerald-400 mb-1">Quiz Complete!</h2>
+        <p id="resultPlayerText" class="text-xs text-slate-400 mb-4"></p>
+        <div class="text-4xl font-bold mb-2"><span id="finalScore">0</span> / <span id="finalTotal">0</span></div>
+        <p id="finalMsg" class="text-sm text-slate-300 mb-2"></p>
+        <p id="cloudSaveStatus" class="text-xs text-slate-400 mb-6"></p>
+        <div class="flex justify-center gap-3">
+          <button onclick="resetQuizUI()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-6 py-2.5 rounded-xl text-sm transition">Play Again</button>
+          <button onclick="switchTab('leaderboard')" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-5 py-2.5 rounded-xl text-sm transition">View Leaderboard</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== FLASHCARDS SECTION ==================== -->
+    <section id="section-flashcards" class="hidden">
+      <div class="flex items-center justify-between mb-3 text-xs text-slate-400">
+        <span>Card <strong id="fcIndex" class="text-slate-200">1</strong> / <strong id="fcTotal" class="text-slate-200">0</strong></span>
+        <span>Card par click karke jawab dekhein</span>
+      </div>
+      <div onclick="flipCard()" id="flashcardEl" class="perspective cursor-pointer max-w-2xl mx-auto h-64 sm:h-72 mb-5">
+        <div class="flip-card-inner relative w-full h-full">
+          <div class="flip-card-front absolute inset-0 bg-slate-900 border border-slate-700 rounded-2xl p-6 flex flex-col items-center justify-center text-center shadow-lg">
+            <span id="fcSubject" class="text-xs px-2.5 py-1 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 mb-4">C</span>
+            <p id="fcFront" class="text-base sm:text-lg font-semibold leading-relaxed whitespace-pre-wrap"></p>
+            <span class="text-[11px] text-slate-500 mt-5">Tap to flip ↻</span>
+          </div>
+          <div class="flip-card-back absolute inset-0 bg-emerald-950/60 border border-emerald-500/40 rounded-2xl p-6 flex flex-col items-center justify-center text-center shadow-lg">
+            <span class="text-xs px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 mb-3">Answer</span>
+            <p id="fcBack" class="text-sm sm:text-base text-slate-100 leading-relaxed whitespace-pre-wrap"></p>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center justify-center gap-3">
+        <button onclick="prevCard()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-medium transition">← Previous</button>
+        <button onclick="flipCard()" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium transition">Flip Card</button>
+        <button onclick="nextCard()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-medium transition">Next →</button>
+      </div>
+    </section>
+
+    <!-- ==================== LEADERBOARD ==================== -->
+    <section id="section-leaderboard" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div>
+          <h2 class="text-base font-bold text-emerald-400">Live Leaderboard &amp; Attempts</h2>
+          <p class="text-xs text-slate-400">Bina refresh kiye sabke scores yahan real-time update hote hain.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="downloadLeaderboardCSV()" class="text-xs px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 transition">
+            ⬇ Download CSV
+          </button>
+          <button onclick="loadLeaderboard()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 transition">
+            ↻ Refresh
+          </button>
+        </div>
+      </div>
+      <div class="overflow-x-auto bg-slate-900 border border-slate-800 rounded-xl">
+        <table class="w-full text-left text-xs sm:text-sm">
+          <thead class="bg-slate-800/80 text-slate-300 text-xs uppercase">
+            <tr>
+              <th class="px-4 py-3">#</th>
+              <th class="px-4 py-3">Name</th>
+              <th class="px-4 py-3">Roll No</th>
+              <th class="px-4 py-3">Subject</th>
+              <th class="px-4 py-3">Score</th>
+              <th class="px-4 py-3">Date &amp; Time</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboardBody" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== REVISION BUCKET ==================== -->
+    <section id="section-revision" class="hidden space-y-4">
+      <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div>
+          <h2 class="text-base font-bold text-amber-400">Revision Bucket</h2>
+          <p class="text-xs text-slate-400">Galat hue sawal yahan apne-aap save hote hain.</p>
+        </div>
+        <button onclick="clearRevisionBucket()" class="text-xs px-3 py-1.5 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 hover:bg-red-500/30 transition">Clear All</button>
+      </div>
+      <div id="revisionList" class="space-y-3"></div>
+    </section>
+
+    <!-- ==================== SECURE ADMIN SECTION (Firebase Auth) ==================== -->
+    <section id="section-manage" class="hidden">
+
+      <!-- Firebase Email/Password Login Box -->
+      <div id="adminLockBox" class="max-w-sm mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-4">
+        <div class="w-12 h-12 mx-auto rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xl">🔐</div>
+        <h2 class="text-lg font-bold text-slate-100">Secure Admin Login</h2>
+        <p class="text-xs text-slate-400">Firebase Email &amp; Password se sign in karein.</p>
+        <form onsubmit="unlockAdmin(event)" class="space-y-3 text-left">
+          <input id="adminEmailInput" type="email" required placeholder="Admin Email" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm" />
+          <input id="adminPassInput" type="password" required placeholder="Password" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm" />
+          <p id="pinErrorMsg" class="hidden text-xs text-red-400"></p>
+          <button id="adminLoginBtn" type="submit" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold py-2.5 rounded-xl text-sm transition">
+            Sign In as Admin
+          </button>
+        </form>
+      </div>
+
+      <!-- Admin Panel Content (Visible only when signed in via Firebase Auth) -->
+      <div id="adminPanelContent" class="hidden space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-emerald-500/30 rounded-xl p-3 px-4">
+          <span class="text-xs text-emerald-400 font-semibold">🔓 Signed in: <span id="adminUserEmail">Admin</span></span>
+          <div class="flex items-center gap-2">
+            <button onclick="resetLeaderboard()" class="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:bg-amber-500/30 transition">
+              🗑 Reset Leaderboard
+            </button>
+            <button onclick="lockAdmin()" class="text-xs px-3 py-1.5 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 hover:bg-red-500/30 transition">
+              Sign Out
+            </button>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-6">
+          <!-- Add Subject -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
+            <h2 class="text-lg font-bold text-indigo-400">Naya Subject Jodein</h2>
+            <form onsubmit="addSubject(event)" class="flex gap-2">
+              <input id="newSubName" required type="text" placeholder="e.g. Cybersecurity" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+              <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4 py-2 rounded-lg text-sm transition">+ Add</button>
+            </form>
+            <div>
+              <p class="text-xs text-slate-400 mb-2">Maujooda Subjects (Live Sync):</p>
+              <div id="subjectChipsList" class="flex flex-wrap gap-2"></div>
+            </div>
+          </div>
+
+          <!-- Add Question -->
+          <form onsubmit="addCustomQuestion(event)" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <h2 class="text-lg font-bold text-emerald-400">Naya Sawal / Flashcard Jodein</h2>
+            <div class="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Subject chunein</label>
+                <select id="newSubject" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"></select>
+              </div>
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Correct Option</label>
+                <select id="newCorrect" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                  <option value="0">Option A</option>
+                  <option value="1">Option B</option>
+                  <option value="2">Option C</option>
+                  <option value="3">Option D</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Question</label>
+              <textarea id="newQ" required rows="2" placeholder="Apna sawal yahan likhein..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"></textarea>
+            </div>
+            <div class="grid sm:grid-cols-2 gap-3">
+              <input id="opt0" required type="text" placeholder="Option A" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+              <input id="opt1" required type="text" placeholder="Option B" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+              <input id="opt2" required type="text" placeholder="Option C" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+              <input id="opt3" required type="text" placeholder="Option D" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Explanation / Flashcard Answer</label>
+              <textarea id="newExp" required rows="2" placeholder="Sahi jawab ka chhota karan likhein..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"></textarea>
+            </div>
+            <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold py-2.5 rounded-xl text-sm transition">
+              Save Question (Live Cloud)
+            </button>
+          </form>
+        </div>
+
+        <!-- Manage Custom Questions -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <h3 class="text-sm font-bold text-slate-200">Added Questions List (Delete karne ke liye)</h3>
+          <div id="customQList" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // ====== FIREBASE CONFIG ======
+    const firebaseConfig = {
+      apiKey: "AIzaSyDGbbuSqnEFz-DLmTqFbwMxBX4DGAY1OPc",
+      authDomain: "digi-store-93644.firebaseapp.com",
+      databaseURL: "https://digi-store-93644-default-rtdb.firebaseio.com",
+      projectId: "digi-store-93644",
+      storageBucket: "digi-store-93644.firebasestorage.app",
+      messagingSenderId: "138824068360",
+      appId: "1:138824068360:web:7106ee7bb11a42c07d50bd"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const auth = firebase.auth();
+
+    // ====== STATE ======
+    let isAdminUnlocked = false;
+    const defaultSubjects = ['C', 'COA'];
+    const defaultQuestions = [
+      { id: 'c1', subject: 'C', q: 'C language mein pointer kis prakar ka data store karta hai?', options: ['Character value', 'Memory address', 'Boolean value', 'Float value'], answer: 1, exp: 'Pointer kisi doosre variable ka memory address store karta hai.' },
+      { id: 'c2', subject: 'C', q: 'Kaun sa loop kam se kam ek baar zaroor execute hota hai?', options: ['for', 'while', 'do-while', 'Koi nahi'], answer: 2, exp: 'do-while ek exit-controlled loop hai.' },
+      { id: 'coa1', subject: 'COA', q: 'ALU aur Control Unit kiske mukhya bhag hain?', options: ['RAM', 'CPU', 'Hard Disk', 'I/O Unit'], answer: 1, exp: 'CPU mukhya roop se ALU, CU aur Registers se milkar banta hai.' },
+      { id: 'coa2', subject: 'COA', q: 'Agle instruction ka address kaun sa register rakhta hai?', options: ['AC', 'IR', 'Program Counter (PC)', 'MBR'], answer: 2, exp: 'PC hamesha agle execute hone wale instruction ka address rakhta hai.' }
+    ];
+
+    let subjects = JSON.parse(localStorage.getItem('mca_subjects') || JSON.stringify(defaultSubjects));
+    let customQuestions = JSON.parse(localStorage.getItem('mca_custom_q') || '[]');
+    let revisionIds = JSON.parse(localStorage.getItem('mca_rev_ids') || '[]');
+    let attempts = JSON.parse(localStorage.getItem('mca_attempts') || '[]');
+    let latestLeaderboardData = [...attempts];
+
+    let currentSubject = 'ALL';
+    let quizList = [];
+    let qPos = 0, score = 0, timer = null, timeLeft = 20, answered = false, fcPos = 0;
+
+    // ====== FIREBASE AUTH LISTENER ======
+    auth.onAuthStateChanged((user) => {
+      isAdminUnlocked = !!user;
+      if (user) {
+        document.getElementById('adminUserEmail').textContent = user.email;
+      }
+      renderAdminView();
+    });
+
+    async function unlockAdmin(e) {
+      e.preventDefault();
+      const email = document.getElementById('adminEmailInput').value.trim();
+      const pass = document.getElementById('adminPassInput').value;
+      const errEl = document.getElementById('pinErrorMsg');
+      const btn = document.getElementById('adminLoginBtn');
+
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
+
+      try {
+        await auth.signInWithEmailAndPassword(email, pass);
+        document.getElementById('adminPassInput').value = '';
+      } catch (err) {
+        errEl.textContent = 'Login failed: Galat email ya password.';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign In as Admin';
+      }
+    }
+
+    async function lockAdmin() {
+      await auth.signOut();
+    }
+
+    function renderAdminView() {
+      document.getElementById('adminLockBox').classList.toggle('hidden', isAdminUnlocked);
+      document.getElementById('adminPanelContent').classList.toggle('hidden', !isAdminUnlocked);
+      document.getElementById('tab-manage').textContent = isAdminUnlocked ? '🔓 Admin' : '🔐 Admin';
+      if (isAdminUnlocked) renderCustomQList();
+    }
+
+    // ====== REAL-TIME FIREBASE LISTENERS (onValue) ======
+    db.ref('.info/connected').on('value', (snap) => {
+      const statusEl = document.getElementById('syncStatus');
+      if (snap.val() === true) {
+        statusEl.innerHTML = 'Mode: <strong class="text-emerald-400">Live Sync ●</strong>';
+      } else {
+        statusEl.innerHTML = 'Mode: <strong class="text-amber-400">Offline / Local</strong>';
+      }
+    });
+
+    db.ref('subjects').on('value', (snapshot) => {
+      const data = snapshot.val();
+      if (Array.isArray(data) && data.length) {
+        subjects = data;
+        localStorage.setItem('mca_subjects', JSON.stringify(subjects));
+        renderSubjectsUI();
+      }
+    });
+
+    db.ref('questions').on('value', (snapshot) => {
+      const data = snapshot.val();
+      customQuestions = data ? Object.values(data) : [];
+      localStorage.setItem('mca_custom_q', JSON.stringify(customQuestions));
+      renderSubjectsUI();
+      renderFlashcard();
+      if (isAdminUnlocked) renderCustomQList();
+    });
+
+    db.ref('attempts').on('value', (snapshot) => {
+      const data = snapshot.val();
+      latestLeaderboardData = data ? Object.values(data).reverse() : [];
+      localStorage.setItem('mca_attempts', JSON.stringify(latestLeaderboardData));
+      renderLeaderboardTable(latestLeaderboardData);
+    });
+
+    // ====== HELPERS ======
+    function getAllQuestions() { return [...defaultQuestions, ...customQuestions]; }
+    function getFilteredQuestions() {
+      const all = getAllQuestions();
+      return currentSubject === 'ALL' ? all : all.filter(item => item.subject === currentSubject);
+    }
+
+    // ---- SUBJECTS UI & SYNC ----
+    function renderSubjectsUI() {
+      const fb = document.getElementById('subjectFilterButtons');
+      const allSubs = ['ALL', ...subjects];
+      fb.innerHTML = allSubs.map(s => `
+        <button onclick="setSubject('${s}')" class="text-xs px-3 py-1.5 rounded-lg font-medium transition ${currentSubject === s ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">
+          ${s === 'ALL' ? 'All' : s}
+        </button>
+      `).join('');
+
+      const sel = document.getElementById('newSubject');
+      sel.innerHTML = subjects.map(s => `<option value="${s}">${s}</option>`).join('');
+
+      const chips = document.getElementById('subjectChipsList');
+      chips.innerHTML = subjects.map(s => `
+        <span class="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5">
+          ${s}
+          ${!defaultSubjects.includes(s) ? `<button onclick="deleteSubject('${s}')" class="text-red-400 hover:text-red-300">×</button>` : ''}
+        </span>
+      `).join('');
+
+      document.getElementById('totalQCount').textContent = getFilteredQuestions().length;
+      document.getElementById('revCountBadge').textContent = revisionIds.length;
+    }
+
+    async function addSubject(e) {
+      e.preventDefault();
+      if (!isAdminUnlocked) return;
+      const input = document.getElementById('newSubName');
+      const name = input.value.trim();
+      if (!name) return;
+      if (subjects.includes(name)) { alert('Yeh Subject pehle se maujood hai.'); return; }
+
+      subjects.push(name);
+      input.value = '';
+      renderSubjectsUI();
+
+      try {
+        await db.ref('subjects').set(subjects);
+      } catch (err) {
+        console.error('Subject sync error:', err);
+        alert('Permission denied: Firebase Rules check karein.');
+      }
+    }
+
+    async function deleteSubject(name) {
+      if (!isAdminUnlocked) return;
+      subjects = subjects.filter(s => s !== name);
+      if (currentSubject === name) currentSubject = 'ALL';
+      renderSubjectsUI();
+
+      try {
+        await db.ref('subjects').set(subjects);
+      } catch (err) {
+        console.error('Subject delete sync error:', err);
+      }
+    }
+
+    function setSubject(sub) {
+      currentSubject = sub;
+      renderSubjectsUI();
+      fcPos = 0;
+      renderFlashcard();
+    }
+
+    function switchTab(tab) {
+      ['quiz', 'flashcards', 'leaderboard', 'revision', 'manage'].forEach(t => {
+        document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tab-${t}`);
+        btn.className = t === tab
+          ? 'tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-500 text-slate-950 transition'
+          : 'tab-btn py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition';
+      });
+      document.getElementById('filterBar').classList.toggle('hidden', ['manage', 'revision', 'leaderboard'].includes(tab));
+      if (tab === 'flashcards') { fcPos = 0; renderFlashcard(); }
+      if (tab === 'revision') renderRevisionBucket();
+      if (tab === 'leaderboard') renderLeaderboardTable(latestLeaderboardData);
+      if (tab === 'manage') renderAdminView();
+    }
+
+    // ---- QUIZ LOGIC ----
+    function startQuiz(onlyRevision) {
+      const name = document.getElementById('playerName').value.trim();
+      if (!name) { alert('Kripya pehle apna naam likhein!'); return; }
+
+      const all = getAllQuestions();
+      if (onlyRevision) {
+        quizList = all.filter(q => revisionIds.includes(q.id));
+        if (!quizList.length) { alert('Revision Bucket khali hai!'); return; }
+      } else {
+        quizList = [...getFilteredQuestions()].sort(() => Math.random() - 0.5);
+        if (!quizList.length) { alert('Is Subject mein abhi koi sawal nahi hai.'); return; }
+      }
+      qPos = 0; score = 0;
+      document.getElementById('quizStartBox').classList.add('hidden');
+      document.getElementById('quizResultBox').classList.add('hidden');
+      document.getElementById('quizActiveBox').classList.remove('hidden');
+      renderQuestion();
+    }
+
+    function renderQuestion() {
+      clearInterval(timer);
+      answered = false;
+      timeLeft = 20;
+      const item = quizList[qPos];
+      document.getElementById('qSubjectBadge').textContent = item.subject;
+      document.getElementById('qIndex').textContent = qPos + 1;
+      document.getElementById('qTotal').textContent = quizList.length;
+      document.getElementById('qScore').textContent = score;
+      document.getElementById('qText').textContent = item.q;
+      document.getElementById('explanationBox').classList.add('hidden');
+      document.getElementById('nextQBtn').classList.add('hidden');
+      updateTimerUI();
+
+      const cont = document.getElementById('optionsContainer');
+      cont.innerHTML = '';
+      item.options.forEach((opt, idx) => {
+        const b = document.createElement('button');
+        b.className = 'opt-btn text-left w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 hover:border-indigo-400 text-sm transition';
+        b.textContent = `${String.fromCharCode(65 + idx)}. ${opt}`;
+        b.onclick = () => selectAnswer(idx);
+        cont.appendChild(b);
+      });
+
+      timer = setInterval(() => {
+        timeLeft--;
+        updateTimerUI();
+        if (timeLeft <= 0) { clearInterval(timer); selectAnswer(-1); }
+      }, 1000);
+    }
+
+    function updateTimerUI() {
+      const tb = document.getElementById('timerBadge');
+      tb.textContent = `${timeLeft}s`;
+      tb.className = timeLeft <= 5
+        ? 'text-xs font-bold px-3 py-1 rounded-full bg-red-500/20 text-red-400 border border-red-500/40'
+        : 'text-xs font-bold px-3 py-1 rounded-full bg-slate-800 text-amber-400 border border-slate-700';
+    }
+
+    function selectAnswer(chosenIdx) {
+      if (answered) return;
+      answered = true;
+      clearInterval(timer);
+      const item = quizList[qPos];
+      document.querySelectorAll('.opt-btn').forEach((btn, idx) => {
+        btn.disabled = true;
+        if (idx === item.answer) btn.className = 'opt-btn text-left w-full px-4 py-3 rounded-xl bg-emerald-500/20 border border-emerald-500 text-emerald-200 text-sm';
+        else if (idx === chosenIdx) btn.className = 'opt-btn text-left w-full px-4 py-3 rounded-xl bg-red-500/20 border border-red-500 text-red-200 text-sm';
+      });
+
+      if (chosenIdx === item.answer) {
+        score++;
+        document.getElementById('qScore').textContent = score;
+        revisionIds = revisionIds.filter(id => id !== item.id);
+      } else {
+        if (!revisionIds.includes(item.id)) revisionIds.push(item.id);
+      }
+      localStorage.setItem('mca_rev_ids', JSON.stringify(revisionIds));
+      renderSubjectsUI();
+
+      const expBox = document.getElementById('explanationBox');
+      expBox.innerHTML = `<strong class="${chosenIdx === item.answer ? 'text-emerald-400' : 'text-amber-400'}">${chosenIdx === item.answer ? 'Sahi jawab!' : 'Galat jawab — Revision Bucket mein save kiya gaya.'}</strong><br>${item.exp}`;
+      expBox.classList.remove('hidden');
+      document.getElementById('nextQBtn').classList.remove('hidden');
+    }
+
+    function nextQuestion() {
+      qPos++;
+      if (qPos < quizList.length) renderQuestion();
+      else showResults();
+    }
+
+    async function showResults() {
+      document.getElementById('quizActiveBox').classList.add('hidden');
+      document.getElementById('quizResultBox').classList.remove('hidden');
+      const name = document.getElementById('playerName').value.trim();
+      const roll = document.getElementById('playerRoll').value.trim() || '-';
+
+      document.getElementById('resultPlayerText').textContent = `Player: ${name} (${roll}) • Subject: ${currentSubject}`;
+      document.getElementById('finalScore').textContent = score;
+      document.getElementById('finalTotal').textContent = quizList.length;
+      const pct = Math.round((score / quizList.length) * 100);
+      document.getElementById('finalMsg').textContent = pct >= 80 ? 'Badhiya taiyari!' : 'Revision Bucket se ek baar phir dohraein.';
+
+      const statusEl = document.getElementById('cloudSaveStatus');
+      statusEl.textContent = 'Saving score to Live Leaderboard...';
+
+      const record = {
+        name,
+        roll,
+        subject: currentSubject === 'ALL' ? 'All Subjects' : currentSubject,
+        score,
+        total: quizList.length,
+        timestamp: new Date().toLocaleString('en-IN', { hour12: true })
+      };
+
+      try {
+        await db.ref('attempts').push(record);
+        statusEl.innerHTML = '<span class="text-emerald-400">✓ Score live leaderboard mein save ho gaya!</span>';
+      } catch (err) {
+        console.error(err);
+        latestLeaderboardData.unshift(record);
+        localStorage.setItem('mca_attempts', JSON.stringify(latestLeaderboardData));
+        statusEl.innerHTML = '<span class="text-amber-400">⚠ Local mein save hua (Firebase rules check karein).</span>';
+      }
+    }
+
+    function resetQuizUI() {
+      document.getElementById('quizResultBox').classList.add('hidden');
+      document.getElementById('quizStartBox').classList.remove('hidden');
+    }
+
+    // ---- LEADERBOARD, CSV EXPORT & RESET ----
+    function renderLeaderboardTable(list) {
+      const tbody = document.getElementById('leaderboardBody');
+      if (!tbody) return;
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Abhi tak kisi ne quiz nahi khela hai.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map((r, i) => `
+        <tr class="hover:bg-slate-800/50">
+          <td class="px-4 py-3 font-semibold text-slate-400">${i + 1}</td>
+          <td class="px-4 py-3 font-medium text-slate-100">${r.name}</td>
+          <td class="px-4 py-3 text-slate-300">${r.roll || '-'}</td>
+          <td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs">${r.subject}</span></td>
+          <td class="px-4 py-3 font-bold text-emerald-400">${r.score} / ${r.total}</td>
+          <td class="px-4 py-3 text-xs text-slate-400">${r.timestamp}</td>
+        </tr>
+      `).join('');
+    }
+
+    function loadLeaderboard() {
+      renderLeaderboardTable(latestLeaderboardData);
+    }
+
+    function downloadLeaderboardCSV() {
+      if (!latestLeaderboardData.length) {
+        alert('Download karne ke liye koi data nahi hai!');
+        return;
+      }
+      const escapeCSV = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+      const headers = ['Rank', 'Name', 'Roll No', 'Subject', 'Score', 'Total', 'Percentage', 'Date & Time'];
+      const rows = latestLeaderboardData.map((r, idx) => {
+        const pct = r.total ? Math.round((r.score / r.total) * 100) + '%' : '0%';
+        return [idx + 1, r.name, r.roll || '-', r.subject, r.score, r.total, pct, r.timestamp].map(escapeCSV).join(',');
+      });
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `MCA_Quiz_Leaderboard_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    async function resetLeaderboard() {
+      if (!isAdminUnlocked) return;
+      const ok = confirm('Kya aap pakka poora Leaderboard (sabhi Attempts) clear karna chahte hain?\nPehle CSV download karke backup zaroor rakh lein!');
+      if (!ok) return;
+
+      try {
+        await db.ref('attempts').remove();
+        latestLeaderboardData = [];
+        localStorage.removeItem('mca_attempts');
+        renderLeaderboardTable([]);
+        alert('✓ Live Leaderboard reset ho gaya!');
+      } catch (err) {
+        console.error(err);
+        alert('Permission denied: Firebase Rules check karein.');
+      }
+    }
+
+    // ---- FLASHCARDS ----
+    function renderFlashcard() {
+      const list = getFilteredQuestions();
+      document.getElementById('fcTotal').textContent = list.length;
+      if (!list.length) {
+        document.getElementById('fcFront').textContent = 'Is Subject mein koi card nahi hai.';
+        document.getElementById('fcBack').textContent = 'Admin se sawal add karwayein.';
+        return;
+      }
+      if (fcPos >= list.length) fcPos = 0;
+      const item = list[fcPos];
+      document.getElementById('flashcardEl').classList.remove('flipped');
+      document.getElementById('fcIndex').textContent = fcPos + 1;
+      document.getElementById('fcSubject').textContent = item.subject;
+      document.getElementById('fcFront').textContent = item.q;
+      document.getElementById('fcBack').textContent = `Sahi uttar: ${item.options[item.answer]}\n\n${item.exp}`;
+    }
+    function flipCard() { document.getElementById('flashcardEl').classList.toggle('flipped'); }
+    function nextCard() { const l = getFilteredQuestions().length; if (l) { fcPos = (fcPos + 1) % l; renderFlashcard(); } }
+    function prevCard() { const l = getFilteredQuestions().length; if (l) { fcPos = (fcPos - 1 + l) % l; renderFlashcard(); } }
+
+    // ---- REVISION BUCKET ----
+    function renderRevisionBucket() {
+      const cont = document.getElementById('revisionList');
+      const items = getAllQuestions().filter(q => revisionIds.includes(q.id));
+      if (!items.length) {
+        cont.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-xl p-6 text-center text-sm text-slate-400">Abhi koi sawal Revision Bucket mein nahi hai.</div>`;
+        return;
+      }
+      cont.innerHTML = items.map(item => `
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">${item.subject}</span>
+            <button onclick="removeFromRevision('${item.id}')" class="text-xs text-slate-400 hover:text-emerald-400">Mark as Learned ✓</button>
+          </div>
+          <p class="text-sm font-semibold mb-1">${item.q}</p>
+          <p class="text-xs text-emerald-400 mb-1">Answer: ${item.options[item.answer]}</p>
+          <p class="text-xs text-slate-400">${item.exp}</p>
+        </div>
+      `).join('');
+    }
+    function removeFromRevision(id) {
+      revisionIds = revisionIds.filter(r => r !== id);
+      localStorage.setItem('mca_rev_ids', JSON.stringify(revisionIds));
+      renderSubjectsUI(); renderRevisionBucket();
+    }
+    function clearRevisionBucket() {
+      revisionIds = [];
+      localStorage.setItem('mca_rev_ids', JSON.stringify(revisionIds));
+      renderSubjectsUI(); renderRevisionBucket();
+    }
+
+    // ---- ADD & DELETE CUSTOM QUESTIONS (LIVE SYNC) ----
+    async function addCustomQuestion(e) {
+      e.preventDefault();
+      if (!isAdminUnlocked) return;
+
+      const newId = 'cust_' + Date.now();
+      const newObj = {
+        id: newId,
+        subject: document.getElementById('newSubject').value,
+        q: document.getElementById('newQ').value.trim(),
+        options: [
+          document.getElementById('opt0').value.trim(),
+          document.getElementById('opt1').value.trim(),
+          document.getElementById('opt2').value.trim(),
+          document.getElementById('opt3').value.trim()
+        ],
+        answer: parseInt(document.getElementById('newCorrect').value, 10),
+        exp: document.getElementById('newExp').value.trim()
+      };
+
+      try {
+        await db.ref(`questions/${newId}`).set(newObj);
+        e.target.reset();
+        alert('✓ Sawal Firebase par save ho gaya aur sabke phone par live ho gaya!');
+      } catch (err) {
+        console.error(err);
+        alert('Permission denied: Firebase Rules check karein.');
+      }
+    }
+
+    function renderCustomQList() {
+      const box = document.getElementById('customQList');
+      if (!customQuestions.length) {
+        box.innerHTML = `<p class="text-slate-400">Abhi koi custom sawal add nahi kiya gaya hai.</p>`;
+        return;
+      }
+      box.innerHTML = customQuestions.map(q => `
+        <div class="flex items-center justify-between gap-3 bg-slate-800/70 border border-slate-700 rounded-lg px-3 py-2">
+          <div class="truncate">
+            <span class="text-indigo-300 font-semibold">[${q.subject}]</span> ${q.q}
+          </div>
+          <button onclick="deleteCustomQ('${q.id}')" class="text-red-400 hover:text-red-300 font-semibold shrink-0">Delete</button>
+        </div>
+      `).join('');
+    }
+
+    async function deleteCustomQ(id) {
+      if (!isAdminUnlocked) return;
+      try {
+        await db.ref(`questions/${id}`).remove();
+      } catch (err) {
+        console.error('Delete error:', err);
+      }
+    }
+
+    // ====== INIT ======
+    renderSubjectsUI();
+    renderFlashcard();
+    renderLeaderboardTable(latestLeaderboardData);
+  </script>
+</body>
+</html>
