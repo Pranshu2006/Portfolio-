@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MCA Prep Hub — Secure Live Quiz & Flashcards</title>
+  <title>MCA Prep Hub — Final Secure Live Quiz & Flashcards</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Firebase App, Realtime Database & Auth Compat SDK -->
@@ -164,6 +164,28 @@
           </button>
         </div>
       </div>
+
+      <!-- Search & Subject Filter Bar -->
+      <div class="flex flex-wrap items-center gap-3 bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <input
+          id="lbSearchInput"
+          type="text"
+          oninput="applyLeaderboardFilters()"
+          placeholder="Search by Name or Roll No..."
+          class="flex-1 min-w-[200px] bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs sm:text-sm focus:outline-none focus:border-emerald-400"
+        />
+        <select
+          id="lbSubjectFilter"
+          onchange="applyLeaderboardFilters()"
+          class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs sm:text-sm focus:outline-none focus:border-emerald-400"
+        >
+          <option value="ALL">Filter: All</option>
+        </select>
+        <span class="text-xs text-slate-400">
+          Showing: <strong id="lbMatchCount" class="text-slate-200">0</strong>
+        </span>
+      </div>
+
       <div class="overflow-x-auto bg-slate-900 border border-slate-800 rounded-xl">
         <table class="w-full text-left text-xs sm:text-sm">
           <thead class="bg-slate-800/80 text-slate-300 text-xs uppercase">
@@ -211,7 +233,7 @@
         </form>
       </div>
 
-      <!-- Admin Panel Content (Visible only when signed in via Firebase Auth) -->
+      <!-- Admin Panel Content -->
       <div id="adminPanelContent" class="hidden space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-emerald-500/30 rounded-xl p-3 px-4">
           <span class="text-xs text-emerald-400 font-semibold">🔓 Signed in: <span id="adminUserEmail">Admin</span></span>
@@ -226,22 +248,22 @@
         </div>
 
         <div class="grid md:grid-cols-2 gap-6">
-          <!-- Add Subject -->
+          <!-- Add / Rename Subject -->
           <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
-            <h2 class="text-lg font-bold text-indigo-400">Naya Subject Jodein</h2>
+            <h2 class="text-lg font-bold text-indigo-400">Subjects Manage Karein</h2>
             <form onsubmit="addSubject(event)" class="flex gap-2">
               <input id="newSubName" required type="text" placeholder="e.g. Cybersecurity" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
               <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4 py-2 rounded-lg text-sm transition">+ Add</button>
             </form>
             <div>
-              <p class="text-xs text-slate-400 mb-2">Maujooda Subjects (Live Sync):</p>
+              <p class="text-xs text-slate-400 mb-2">Maujooda Subjects (<span class="text-sky-400">✎</span> rename, <span class="text-red-400">×</span> delete):</p>
               <div id="subjectChipsList" class="flex flex-wrap gap-2"></div>
             </div>
           </div>
 
-          <!-- Add Question -->
+          <!-- Add / Edit Question -->
           <form onsubmit="addCustomQuestion(event)" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <h2 class="text-lg font-bold text-emerald-400">Naya Sawal / Flashcard Jodein</h2>
+            <h2 id="qFormTitle" class="text-lg font-bold text-emerald-400">Naya Sawal / Flashcard Jodein</h2>
             <div class="grid sm:grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs text-slate-400 mb-1">Subject chunein</label>
@@ -271,15 +293,20 @@
               <label class="block text-xs text-slate-400 mb-1">Explanation / Flashcard Answer</label>
               <textarea id="newExp" required rows="2" placeholder="Sahi jawab ka chhota karan likhein..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"></textarea>
             </div>
-            <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold py-2.5 rounded-xl text-sm transition">
-              Save Question (Live Cloud)
-            </button>
+            <div class="flex gap-2">
+              <button id="qSubmitBtn" type="submit" class="flex-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold py-2.5 rounded-xl text-sm transition">
+                Save Question (Live Cloud)
+              </button>
+              <button id="qCancelEditBtn" type="button" onclick="cancelEditQuestion()" class="hidden px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold transition">
+                Cancel
+              </button>
+            </div>
           </form>
         </div>
 
         <!-- Manage Custom Questions -->
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-          <h3 class="text-sm font-bold text-slate-200">Added Questions List (Delete karne ke liye)</h3>
+          <h3 class="text-sm font-bold text-slate-200">Added Questions List (Edit / Delete)</h3>
           <div id="customQList" class="space-y-2 text-xs"></div>
         </div>
       </div>
@@ -305,6 +332,8 @@
 
     // ====== STATE ======
     let isAdminUnlocked = false;
+    let editingQuestionId = null;
+
     const defaultSubjects = ['C', 'COA'];
     const defaultQuestions = [
       { id: 'c1', subject: 'C', q: 'C language mein pointer kis prakar ka data store karta hai?', options: ['Character value', 'Memory address', 'Boolean value', 'Float value'], answer: 1, exp: 'Pointer kisi doosre variable ka memory address store karta hai.' },
@@ -318,6 +347,7 @@
     let revisionIds = JSON.parse(localStorage.getItem('mca_rev_ids') || '[]');
     let attempts = JSON.parse(localStorage.getItem('mca_attempts') || '[]');
     let latestLeaderboardData = [...attempts];
+    let filteredLeaderboardData = [...attempts];
 
     let currentSubject = 'ALL';
     let quizList = [];
@@ -356,6 +386,7 @@
     }
 
     async function lockAdmin() {
+      cancelEditQuestion();
       await auth.signOut();
     }
 
@@ -398,7 +429,7 @@
       const data = snapshot.val();
       latestLeaderboardData = data ? Object.values(data).reverse() : [];
       localStorage.setItem('mca_attempts', JSON.stringify(latestLeaderboardData));
-      renderLeaderboardTable(latestLeaderboardData);
+      applyLeaderboardFilters();
     });
 
     // ====== HELPERS ======
@@ -408,7 +439,7 @@
       return currentSubject === 'ALL' ? all : all.filter(item => item.subject === currentSubject);
     }
 
-    // ---- SUBJECTS UI & SYNC ----
+    // ---- SUBJECTS UI, ADD, RENAME & DELETE ----
     function renderSubjectsUI() {
       const fb = document.getElementById('subjectFilterButtons');
       const allSubs = ['ALL', ...subjects];
@@ -419,13 +450,26 @@
       `).join('');
 
       const sel = document.getElementById('newSubject');
+      const prevVal = sel.value;
       sel.innerHTML = subjects.map(s => `<option value="${s}">${s}</option>`).join('');
+      if (subjects.includes(prevVal)) sel.value = prevVal;
+
+      const lbSel = document.getElementById('lbSubjectFilter');
+      if (lbSel) {
+        const prevLbVal = lbSel.value || 'ALL';
+        const lbOpts = ['ALL', ...subjects, 'All Subjects'];
+        lbSel.innerHTML = lbOpts.map(s =>
+          `<option value="${s}">${s === 'ALL' ? 'Filter: All' : s}</option>`
+        ).join('');
+        if (lbOpts.includes(prevLbVal)) lbSel.value = prevLbVal;
+      }
 
       const chips = document.getElementById('subjectChipsList');
       chips.innerHTML = subjects.map(s => `
         <span class="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5">
-          ${s}
-          ${!defaultSubjects.includes(s) ? `<button onclick="deleteSubject('${s}')" class="text-red-400 hover:text-red-300">×</button>` : ''}
+          <span>${s}</span>
+          <button onclick="renameSubject('${s}')" title="Rename Subject" class="text-sky-400 hover:text-sky-300 font-bold ml-1">✎</button>
+          ${!defaultSubjects.includes(s) ? `<button onclick="deleteSubject('${s}')" title="Delete Subject" class="text-red-400 hover:text-red-300 font-bold">×</button>` : ''}
         </span>
       `).join('');
 
@@ -450,6 +494,47 @@
       } catch (err) {
         console.error('Subject sync error:', err);
         alert('Permission denied: Firebase Rules check karein.');
+      }
+    }
+
+    async function renameSubject(oldName) {
+      if (!isAdminUnlocked) return;
+      const newNameInput = prompt(`"${oldName}" ka naya naam likhein:`, oldName);
+      if (newNameInput === null) return;
+      const newName = newNameInput.trim();
+      if (!newName || newName === oldName) return;
+
+      if (subjects.includes(newName)) {
+        alert(`"${newName}" naam ka Subject pehle se maujood hai!`);
+        return;
+      }
+
+      const updatedSubjects = subjects.map(s => (s === oldName ? newName : s));
+      subjects = updatedSubjects;
+      if (currentSubject === oldName) currentSubject = newName;
+
+      defaultQuestions.forEach(q => {
+        if (q.subject === oldName) q.subject = newName;
+      });
+
+      try {
+        const updates = { subjects: updatedSubjects };
+        customQuestions.forEach(q => {
+          if (q.subject === oldName) {
+            q.subject = newName;
+            updates[`questions/${q.id}/subject`] = newName;
+          }
+        });
+        await db.ref().update(updates);
+        localStorage.setItem('mca_subjects', JSON.stringify(subjects));
+        localStorage.setItem('mca_custom_q', JSON.stringify(customQuestions));
+        renderSubjectsUI();
+        renderFlashcard();
+        renderCustomQList();
+        alert(`✓ Subject "${oldName}" ab "${newName}" ho gaya hai!`);
+      } catch (err) {
+        console.error('Rename error:', err);
+        alert('Permission denied: Firebase Rules ya internet check karein.');
       }
     }
 
@@ -484,7 +569,7 @@
       document.getElementById('filterBar').classList.toggle('hidden', ['manage', 'revision', 'leaderboard'].includes(tab));
       if (tab === 'flashcards') { fcPos = 0; renderFlashcard(); }
       if (tab === 'revision') renderRevisionBucket();
-      if (tab === 'leaderboard') renderLeaderboardTable(latestLeaderboardData);
+      if (tab === 'leaderboard') applyLeaderboardFilters();
       if (tab === 'manage') renderAdminView();
     }
 
@@ -611,6 +696,7 @@
         console.error(err);
         latestLeaderboardData.unshift(record);
         localStorage.setItem('mca_attempts', JSON.stringify(latestLeaderboardData));
+        applyLeaderboardFilters();
         statusEl.innerHTML = '<span class="text-amber-400">⚠ Local mein save hua (Firebase rules check karein).</span>';
       }
     }
@@ -620,12 +706,29 @@
       document.getElementById('quizStartBox').classList.remove('hidden');
     }
 
-    // ---- LEADERBOARD, CSV EXPORT & RESET ----
+    // ---- LEADERBOARD SEARCH, FILTER, CSV EXPORT & RESET ----
+    function applyLeaderboardFilters() {
+      const query = (document.getElementById('lbSearchInput')?.value || '').trim().toLowerCase();
+      const subFilter = document.getElementById('lbSubjectFilter')?.value || 'ALL';
+
+      filteredLeaderboardData = latestLeaderboardData.filter((r) => {
+        const nameMatch = (r.name || '').toLowerCase().includes(query);
+        const rollMatch = (r.roll || '').toLowerCase().includes(query);
+        const matchesSearch = !query || nameMatch || rollMatch;
+        const matchesSubject = subFilter === 'ALL' || r.subject === subFilter;
+        return matchesSearch && matchesSubject;
+      });
+
+      const countEl = document.getElementById('lbMatchCount');
+      if (countEl) countEl.textContent = filteredLeaderboardData.length;
+      renderLeaderboardTable(filteredLeaderboardData);
+    }
+
     function renderLeaderboardTable(list) {
       const tbody = document.getElementById('leaderboardBody');
       if (!tbody) return;
       if (!list.length) {
-        tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Abhi tak kisi ne quiz nahi khela hai.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Koi matching attempt nahi mila.</td></tr>`;
         return;
       }
       tbody.innerHTML = list.map((r, i) => `
@@ -641,17 +744,18 @@
     }
 
     function loadLeaderboard() {
-      renderLeaderboardTable(latestLeaderboardData);
+      applyLeaderboardFilters();
     }
 
     function downloadLeaderboardCSV() {
-      if (!latestLeaderboardData.length) {
+      const exportList = filteredLeaderboardData.length ? filteredLeaderboardData : latestLeaderboardData;
+      if (!exportList.length) {
         alert('Download karne ke liye koi data nahi hai!');
         return;
       }
       const escapeCSV = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
       const headers = ['Rank', 'Name', 'Roll No', 'Subject', 'Score', 'Total', 'Percentage', 'Date & Time'];
-      const rows = latestLeaderboardData.map((r, idx) => {
+      const rows = exportList.map((r, idx) => {
         const pct = r.total ? Math.round((r.score / r.total) * 100) + '%' : '0%';
         return [idx + 1, r.name, r.roll || '-', r.subject, r.score, r.total, pct, r.timestamp].map(escapeCSV).join(',');
       });
@@ -675,8 +779,9 @@
       try {
         await db.ref('attempts').remove();
         latestLeaderboardData = [];
+        filteredLeaderboardData = [];
         localStorage.removeItem('mca_attempts');
-        renderLeaderboardTable([]);
+        applyLeaderboardFilters();
         alert('✓ Live Leaderboard reset ho gaya!');
       } catch (err) {
         console.error(err);
@@ -736,14 +841,14 @@
       renderSubjectsUI(); renderRevisionBucket();
     }
 
-    // ---- ADD & DELETE CUSTOM QUESTIONS (LIVE SYNC) ----
+    // ---- ADD, EDIT & DELETE CUSTOM QUESTIONS (LIVE SYNC) ----
     async function addCustomQuestion(e) {
       e.preventDefault();
       if (!isAdminUnlocked) return;
 
-      const newId = 'cust_' + Date.now();
+      const qId = editingQuestionId || ('cust_' + Date.now());
       const newObj = {
-        id: newId,
+        id: qId,
         subject: document.getElementById('newSubject').value,
         q: document.getElementById('newQ').value.trim(),
         options: [
@@ -757,13 +862,43 @@
       };
 
       try {
-        await db.ref(`questions/${newId}`).set(newObj);
-        e.target.reset();
-        alert('✓ Sawal Firebase par save ho gaya aur sabke phone par live ho gaya!');
+        await db.ref(`questions/${qId}`).set(newObj);
+        const wasEditing = !!editingQuestionId;
+        cancelEditQuestion();
+        alert(wasEditing ? '✓ Sawal update ho gaya!' : '✓ Sawal Firebase par save ho gaya aur live sync ho gaya!');
       } catch (err) {
         console.error(err);
         alert('Permission denied: Firebase Rules check karein.');
       }
+    }
+
+    function editCustomQ(id) {
+      const item = customQuestions.find(q => q.id === id);
+      if (!item) return;
+
+      editingQuestionId = id;
+      document.getElementById('newSubject').value = item.subject;
+      document.getElementById('newQ').value = item.q;
+      document.getElementById('opt0').value = item.options[0];
+      document.getElementById('opt1').value = item.options[1];
+      document.getElementById('opt2').value = item.options[2];
+      document.getElementById('opt3').value = item.options[3];
+      document.getElementById('newCorrect').value = item.answer;
+      document.getElementById('newExp').value = item.exp;
+
+      document.getElementById('qFormTitle').textContent = 'Sawal Edit Karein';
+      document.getElementById('qSubmitBtn').textContent = 'Update Question';
+      document.getElementById('qCancelEditBtn').classList.remove('hidden');
+      document.getElementById('qFormTitle').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function cancelEditQuestion() {
+      editingQuestionId = null;
+      const form = document.querySelector('form[onsubmit="addCustomQuestion(event)"]');
+      if (form) form.reset();
+      document.getElementById('qFormTitle').textContent = 'Naya Sawal / Flashcard Jodein';
+      document.getElementById('qSubmitBtn').textContent = 'Save Question (Live Cloud)';
+      document.getElementById('qCancelEditBtn').classList.add('hidden');
     }
 
     function renderCustomQList() {
@@ -777,7 +912,10 @@
           <div class="truncate">
             <span class="text-indigo-300 font-semibold">[${q.subject}]</span> ${q.q}
           </div>
-          <button onclick="deleteCustomQ('${q.id}')" class="text-red-400 hover:text-red-300 font-semibold shrink-0">Delete</button>
+          <div class="flex items-center gap-3 shrink-0">
+            <button onclick="editCustomQ('${q.id}')" class="text-sky-400 hover:text-sky-300 font-semibold">Edit</button>
+            <button onclick="deleteCustomQ('${q.id}')" class="text-red-400 hover:text-red-300 font-semibold">Delete</button>
+          </div>
         </div>
       `).join('');
     }
@@ -794,7 +932,7 @@
     // ====== INIT ======
     renderSubjectsUI();
     renderFlashcard();
-    renderLeaderboardTable(latestLeaderboardData);
+    applyLeaderboardFilters();
   </script>
 </body>
 </html>
